@@ -14,6 +14,7 @@ from src.models.dataset import Dataset
 from src.models.run import Run
 from src.services.audit import record
 from src.services.exports import result_keys
+from src.services.precision import list_readings
 from src.utils.csv_data import render_csv
 
 log = logging.getLogger(__name__)
@@ -43,7 +44,29 @@ def claim():
         run.started_at = utcnow()
         run.attempts += 1
         dataset = db.get(Dataset, run.dataset_id)
-        return run.id, run.lease, run.parameter, dataset.rows
+        # 精读台账覆盖到原复验测次：只替换生效角度，原始整度记录保留在
+        # recorded_phase_deg 中供区间复算与证据导出。
+        overlays = {item.sample_id: item.phase_deg for item in list_readings(db, dataset.id)}
+        rows = [dict(row) for row in dataset.rows]
+        for row in rows:
+            precise = overlays.get(row["sample_id"])
+            if precise is not None and row.get("split") == "复验":
+                row["recorded_phase_deg"] = row["phase_deg"]
+                row["phase_deg"] = precise
+                row["precision_applied"] = True
+        precision_snapshot = [
+            {
+                "sample_id": item.sample_id,
+                "phase_deg": item.phase_deg,
+                "recorded_deg": item.recorded_deg,
+                "source": item.source,
+                "actor": item.actor,
+                "updated_at": item.updated_at.isoformat() if item.updated_at else None,
+            }
+            for item in list_readings(db, dataset.id)
+        ]
+        return (run.id, run.lease, run.parameter, rows,
+                dataset.checksum, dataset.name, precision_snapshot)
 
 
 def verify_result(result):
@@ -62,12 +85,15 @@ def verify_result(result):
 
 
 def execute(job):
-    run_id, lease, parameter, rows = job
+    run_id, lease, parameter, rows, dataset_checksum, dataset_name, precision_snapshot = job
     artifact = None
     result = None
     error = None
     try:
-        result = verify_result(analyze(rows, parameter))
+        result = verify_result(analyze(rows, parameter, dataset_checksum=dataset_checksum))
+        result["evidence"]["dataset_name"] = dataset_name
+        result["evidence"]["precision_snapshot"] = precision_snapshot
+        json.dumps(result, ensure_ascii=False, allow_nan=False)
         artifact = f"{run_id}-{lease}.csv"
         path = ARTIFACTS / artifact
         temporary = path.with_suffix(".tmp")

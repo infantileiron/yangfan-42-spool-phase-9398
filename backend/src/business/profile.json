@@ -21,10 +21,42 @@
   "parameter": {"key":"window_width","label":"单个相位窗宽（°）","default":42,"min":18,"max":90,"step":1,"description":"每个复验窗按固定弧长搜索，360° 与零位连续。"},
   "result_columns": [
     {"key":"sample_id","label":"绕线架"},{"key":"windows","label":"合计相位窗"},
-    {"key":"mass","label":"窗口概率质量"},{"key":"blind_share","label":"独立复验命中率"},
+    {"key":"mass","label":"窗口概率质量"},{"key":"blind_share","label":"独立复验命中率（按记录角度）"},
     {"key":"blind_count","label":"复验样本数"},{"key":"primary_center","label":"首选窗中心（°）"},
-    {"key":"primary_wraps","label":"是否跨零位"},{"key":"decision","label":"复验决定"},{"key":"reason","label":"决定依据"}
+    {"key":"primary_wraps","label":"是否跨零位"},{"key":"decision","label":"复验决定"},{"key":"reason","label":"决定依据"},
+    {"key":"verdict","label":"取整区间判定码"},
+    {"key":"blind_share_low","label":"最坏取值命中率下界"},
+    {"key":"blind_share_high","label":"最好取值命中率上界"},
+    {"key":"rounded_count","label":"整度取整测次"},
+    {"key":"uncertain_count","label":"窗边不确定测次"}
   ],
+  "rounding": {
+    "policy": "复验角度四舍五入到整度时，原角度按 [r-0.5, r+0.5) 的所有可能取值判定；参考批仍按登记精确角度照常拟合。",
+    "rule": "round_half_up_deg",
+    "interval": "[r-0.5, r+0.5)",
+    "decision_rule": {
+      "stable_pass": "所有可能取值下总体≥65%、每批≥50%、与模型概率差≤25pp 均成立 -> 待签复验窗口，可照常签发",
+      "stable_fail": "所有可能取值下至少一项原门槛都不成立 -> 复验故障组",
+      "await_precision": "最坏口径不达而最好口径可达（存在窗边不确定测次）-> 待精读"
+    },
+    "precision": {
+      "belongs_to": "补回精读按 sample_id 归到原数据版本的原测次，不新增测次、不改变批号计数",
+      "reject": "精读值四舍五入结果与原整度记录不一致（超出取整范围）时返回 422 拒收",
+      "idempotent_retry": "同一 (dataset_id, sample_id) 唯一；相同内容重复补录只计 unchanged，不重复计数",
+      "concurrency": "计算单结果为不可变快照；补录写入精读台账并由新计算单体现，已稳过架次可凭旧快照正常签发",
+      "endpoints": [
+        "POST /api/datasets/{dataset_id}/precision",
+        "GET  /api/datasets/{dataset_id}/precision",
+        "POST /api/datasets/{dataset_id}/precision/csv",
+        "POST /api/runs/{run_id}/precision",
+        "GET  /api/runs/{run_id}/precision",
+        "POST /api/runs/{run_id}/recompute",
+        "GET  /api/runs/{run_id}/evidence",
+        "GET  /api/runs/{run_id}/handoff.csv"
+      ]
+    },
+    "evidence": "handoff.csv 追加 verdict、coverage_low、coverage_high、rounded_count、uncertain_count 与 evidence_json（含数据版本 SHA-256、运行参数、算法/依赖版本、窗口、逐批区间界、门槛与签发复核信息），可复算签发当时结论；GET /api/runs/{run_id}/evidence 返回同一证据包。"
+  },
   "chart": {"key":"mass","label":"入选窗口总概率"},
   "verification": {
     "path":"/api/domain/spool-recheck/{run_id}",

@@ -18,6 +18,22 @@ def spool_recheck(run_id: str):
         review = lookup(db, run_id)
         authorized = set(review.samples) if review and review.decision == Decision.APPROVE.value else set()
         cards = [{
-            **card, "released": card["decision"] == "待签复验窗口" and card["sample_id"] in authorized,
+            **card,
+            "released": card["decision"] == "待签复验窗口" and card["sample_id"] in authorized,
+            "signable": card.get("verdict") == "stable_pass",
         } for card in result["cards"]]
-        return {"run_id": run.id, "rows": result["rows"], "window_width": result["window_width"], "frame_cards": cards}
+        return {
+            "run_id": run.id,
+            "rows": result["rows"],
+            "window_width": result["window_width"],
+            "frame_cards": cards,
+            "triage": result.get("triage"),
+            "triage_summary": result.get("triage_summary"),
+            "evidence": result.get("evidence"),
+            "precision_endpoints": {
+                "record": f"/api/runs/{run_id}/precision",
+                "list": f"/api/runs/{run_id}/precision",
+                "evidence": f"/api/runs/{run_id}/evidence",
+                "recompute": f"/api/runs/{run_id}/recompute",
+            },
+        }
